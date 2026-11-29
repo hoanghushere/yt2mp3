@@ -1,0 +1,86 @@
+name: CI
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-and-test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS (arm64)
+            os: macos-latest
+          - name: Windows (x64)
+            os: windows-latest
+
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Prepare macOS plugin directories
+        if: runner.os == 'macOS'
+        run: |
+          mkdir -p "${HOME}/Library/Audio/Plug-Ins/Components" \
+                   "${HOME}/Library/Audio/Plug-Ins/VST3"
+
+      - name: Configure CMake (macOS)
+        if: runner.os == 'macOS'
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release
+
+      - name: Configure CMake (Windows)
+        if: runner.os == 'Windows'
+        run: cmake -B build -G "Visual Studio 17 2022" -A x64
+
+      - name: Build Release targets
+        run: cmake --build build --config Release --parallel
+
+      - name: Run CTest unit tests & DSP benchmarks
+        run: ctest --test-dir build -C Release --output-on-failure
+
+      - name: Validate Audio Unit & static linking (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          auval -v aufx Yt2m Ytmp
+          for bin in \
+            "build/YT2MP3_artefacts/Release/AU/YT2MP3.component/Contents/MacOS/YT2MP3" \
+            "build/YT2MP3_artefacts/Release/VST3/YT2MP3.vst3/Contents/MacOS/YT2MP3" \
+            "build/YT2MP3_artefacts/Release/Standalone/YT2MP3.app/Contents/MacOS/YT2MP3"; do
+            echo "=== Checking dynamic linkages: ${bin} ==="
+            otool -L "${bin}"
+            if otool -L "${bin}" | grep -E "(/opt/homebrew|/usr/local|fftw|keyfinder)"; then
+              echo "Error: unexpected non-system dynamic library linkage in ${bin}" >&2
+              exit 1
+            fi
+          done
+
+      - name: Verify macOS .pkg & .dmg packaging
+        if: runner.os == 'macOS'
+        run: |
+          chmod +x packaging/macos/package_macos.sh
+          ./packaging/macos/package_macos.sh --build-dir build --out-dir dist
+          ls -lh dist/
+
+      - name: Validate Windows VST3 binary exports
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: pwsh -File packaging/windows/verify_vst3.ps1 -BuildDir build
+
+      - name: Ensure Inno Setup 6 and build Windows installer & portable ZIP
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (-not (Get-Command "ISCC.exe" -ErrorAction SilentlyContinue) -and
+              -not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe") -and
+              -not (Test-Path "${env:ProgramFiles}\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup -y --no-progress
+          }
+          pwsh -File packaging/windows/package_windows.ps1 -BuildDir build -OutDir dist
+          Get-ChildItem dist

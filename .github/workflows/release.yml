@@ -1,0 +1,174 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release version (without leading v, e.g. 1.0.0)'
+        required: false
+        default: '1.0.0'
+
+permissions:
+  contents: write
+
+jobs:
+  resolve-version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+      tag: ${{ steps.ver.outputs.tag }}
+    steps:
+      - name: Determine release version
+        id: ver
+        shell: bash
+        run: |
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            TAG="${GITHUB_REF_NAME}"
+            VER="${TAG#v}"
+          else
+            VER="${{ github.event.inputs.version }}"
+            VER="${VER#v}"
+            TAG="v${VER}"
+          fi
+          echo "version=${VER}" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+
+  build-macos-universal:
+    needs: resolve-version
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Ensure Rosetta 2 is available for x86_64 VST3 helper if needed
+        run: |
+          if ! arch -x86_64 /usr/bin/true 2>/dev/null; then
+            softwareupdate --install-rosetta --agree-to-license || true
+          fi
+
+      - name: Prepare macOS plugin directories
+        run: |
+          mkdir -p "${HOME}/Library/Audio/Plug-Ins/Components" \
+                   "${HOME}/Library/Audio/Plug-Ins/VST3"
+
+      - name: Configure & build arm64 Release
+        run: |
+          cmake -B build-arm64 \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_OSX_ARCHITECTURES=arm64 \
+            -DCMAKE_SYSTEM_PROCESSOR=arm64
+          cmake --build build-arm64 --config Release --parallel
+
+      - name: Run CTest & AU validation on native arm64 build
+        run: |
+          ctest --test-dir build-arm64 --output-on-failure
+          auval -v aufx Yt2m Ytmp
+
+      - name: Configure & build x86_64 Release
+        run: |
+          cmake -B build-x86_64 \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_OSX_ARCHITECTURES=x86_64 \
+            -DCMAKE_SYSTEM_PROCESSOR=x86_64 \
+            -DYT2MP3_COPY_PLUGIN_AFTER_BUILD=OFF
+          cmake --build build-x86_64 --config Release --target YT2MP3_AU YT2MP3_VST3 YT2MP3_Standalone --parallel
+
+      - name: Package macOS Universal .pkg & .dmg
+        run: |
+          chmod +x packaging/macos/package_macos.sh
+          ./packaging/macos/package_macos.sh \
+            --version "${{ needs.resolve-version.outputs.version }}" \
+            --arm64-artefacts "build-arm64/YT2MP3_artefacts/Release" \
+            --x86_64-artefacts "build-x86_64/YT2MP3_artefacts/Release" \
+            --out-dir dist
+          ls -lh dist/
+
+      - name: Upload macOS release artefacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-release-assets
+          path: |
+            dist/YT2MP3-*-macOS-Universal.dmg
+            dist/YT2MP3-*-macOS-Universal.pkg
+
+  build-windows-x64:
+    needs: resolve-version
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure & build Windows x64 Release
+        run: |
+          cmake -B build -G "Visual Studio 17 2022" -A x64
+          cmake --build build --config Release --parallel
+
+      - name: Run CTest unit tests & DSP benchmarks
+        run: ctest --test-dir build -C Release --output-on-failure
+
+      - name: Validate Windows VST3 exports
+        shell: pwsh
+        run: pwsh -File packaging/windows/verify_vst3.ps1 -BuildDir build
+
+      - name: Ensure Inno Setup 6 and package Windows Setup.exe & Portable.zip
+        shell: pwsh
+        run: |
+          if (-not (Get-Command "ISCC.exe" -ErrorAction SilentlyContinue) -and
+              -not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe") -and
+              -not (Test-Path "${env:ProgramFiles}\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup -y --no-progress
+          }
+          pwsh -File packaging/windows/package_windows.ps1 `
+            -BuildDir build `
+            -Version "${{ needs.resolve-version.outputs.version }}" `
+            -OutDir dist
+          Get-ChildItem dist
+
+      - name: Upload Windows release artefacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-release-assets
+          path: |
+            dist/YT2MP3-*-Windows-x64-Setup.exe
+            dist/YT2MP3-*-Windows-x64-Portable.zip
+
+  publish-release:
+    needs: [ resolve-version, build-macos-universal, build-windows-x64 ]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download macOS assets
+        uses: actions/download-artifact@v4
+        with:
+          name: macos-release-assets
+          path: release-assets
+
+      - name: Download Windows assets
+        uses: actions/download-artifact@v4
+        with:
+          name: windows-release-assets
+          path: release-assets
+
+      - name: Generate SHA256SUMS.txt
+        working-directory: release-assets
+        run: |
+          sha256sum YT2MP3-* > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.resolve-version.outputs.tag }}
+          name: YT2MP3 ${{ needs.resolve-version.outputs.tag }}
+          generate_release_notes: true
+          files: |
+            release-assets/YT2MP3-*-macOS-Universal.dmg
+            release-assets/YT2MP3-*-macOS-Universal.pkg
+            release-assets/YT2MP3-*-Windows-x64-Setup.exe
+            release-assets/YT2MP3-*-Windows-x64-Portable.zip
+            release-assets/SHA256SUMS.txt

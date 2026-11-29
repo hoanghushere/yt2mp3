@@ -1,0 +1,23 @@
+# Build & distribution outputs
+build/
+dist/
+cmake-build-*/
+out/
+
+# IDE & OS files
+.DS_Store
+*.swp
+*.swo
+*~
+.vscode/
+.idea/
+*.xcworkspace/
+*.xcodeproj/
+
+# CMake / FetchContent
+CMakeLists.txt.user
+CMakeUserPresets.json
+
+# Generated / temporary media
+*.tmp.mp3
+*.peaks

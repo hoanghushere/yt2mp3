@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<installer-gui-script minSpecVersion="2">
+    <title>YT2MP3 @VERSION@</title>
+    <organization>com.yt2mp3</organization>
+    <options customize="allow" require-scripts="false" hostArchitectures="arm64,x86_64"/>
+    <domains enable_localSystem="true" enable_anywhere="false" enable_currentUserHome="false"/>
+    <volume-check>
+        <allowed-os-versions>
+            <os-version min="12.0"/>
+        </allowed-os-versions>
+    </volume-check>
+
+    <choices-outline>
+        <line choice="choice.vst3"/>
+        <line choice="choice.au"/>
+        <line choice="choice.standalone"/>
+    </choices-outline>
+
+    <choice id="choice.vst3"
+            title="YT2MP3 VST3 Plugin"
+            description="Installs YT2MP3.vst3 to /Library/Audio/Plug-Ins/VST3 for Ableton Live and VST3 hosts."
+            selected="true">
+        <pkg-ref id="com.yt2mp3.pkg.vst3"/>
+    </choice>
+
+    <choice id="choice.au"
+            title="YT2MP3 Audio Unit (AU) Plugin"
+            description="Installs YT2MP3.component to /Library/Audio/Plug-Ins/Components for Ableton Live and Logic Pro."
+            selected="true">
+        <pkg-ref id="com.yt2mp3.pkg.au"/>
+    </choice>
+
+    <choice id="choice.standalone"
+            title="YT2MP3 Standalone Application"
+            description="Installs YT2MP3.app to /Applications."
+            selected="true">
+        <pkg-ref id="com.yt2mp3.pkg.standalone"/>
+    </choice>
+
+    <pkg-ref id="com.yt2mp3.pkg.vst3" version="@VERSION@" onConclusion="none">YT2MP3-VST3.pkg</pkg-ref>
+    <pkg-ref id="com.yt2mp3.pkg.au" version="@VERSION@" onConclusion="none">YT2MP3-AU.pkg</pkg-ref>
+    <pkg-ref id="com.yt2mp3.pkg.standalone" version="@VERSION@" onConclusion="none">YT2MP3-Standalone.pkg</pkg-ref>
+</installer-gui-script>
