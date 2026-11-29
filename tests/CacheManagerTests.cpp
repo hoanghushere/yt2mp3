@@ -141,7 +141,7 @@ TEST_CASE("CacheManager persists .peaks binary cache (16,384 bytes) and index.js
     CHECK(loadedPeaks == expectedPeaks);
 }
 
-TEST_CASE("CacheManager atomically renames MP3 on BPM multiplier (÷2 / ×2) updates and fires PreFileMutationCallback", "[CacheManager]")
+TEST_CASE("CacheManager atomically renames MP3 on BPM multiplier (div2 / x2) updates and fires PreFileMutationCallback", "[CacheManager]")
 {
     TempDirGuard tempDir;
     const auto cacheDir = tempDir.path / "cache";
