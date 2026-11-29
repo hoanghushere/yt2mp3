@@ -12,7 +12,10 @@ if(MSVC)
     set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 endif()
 
-# Enable LTO in Release builds when supported by the toolchain.
+include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/Dependencies.cmake")
+
+# Enable LTO in Release builds for YT2MP3 targets when supported by the toolchain
+# (applied after Dependencies.cmake so 1,500+ third-party FFTW3/Catch2 units stay fast to build).
 if(CMAKE_BUILD_TYPE STREQUAL "Release" OR CMAKE_CONFIGURATION_TYPES)
     include(CheckIPOSupported)
     check_ipo_supported(RESULT YT2MP3_IPO_SUPPORTED OUTPUT YT2MP3_IPO_ERROR)
@@ -26,8 +29,6 @@ if(CMAKE_BUILD_TYPE STREQUAL "Release" OR CMAKE_CONFIGURATION_TYPES)
     endif()
 endif()
 
-include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/Dependencies.cmake")
-
 # Helper function applying project-wide C++20, warning, and Release flags
 # strictly to YT2MP3 targets (leaving third-party dependency flags untouched).
 function(yt2mp3_apply_compiler_options target_name)
@@ -36,7 +37,7 @@ function(yt2mp3_apply_compiler_options target_name)
         target_compile_options(${target_name} PRIVATE
             /W4
             /utf-8
-            /MP
+            $<$<BOOL:${MSVC_IDE}>:/MP>
             /EHsc
             $<$<CONFIG:Release>:/O2>
             $<$<CONFIG:RelWithDebInfo>:/O2>
